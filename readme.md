@@ -100,6 +100,12 @@ https://nbucomputerrepairclub.github.io/nbu-icicles/ （github.io源站点）
   + https://workstation.love/ $\\$ 域名提供者：[LingLingLinging](https://github.com/LingLingLinging)
  + https://nbu-icicles.1u0yt.fun/ $\\$ 域名提供者：[lindocedskes](https://github.com/lindocedskes)
 
+## 跨平台阅读客户端
+
+提供基于 Tauri v2 构建的极简学术纸感跨平台阅读客户端（支持 Windows / macOS Universal / Android），默认直连本仓库同步最新攻略并支持分模块离线下载：
+ + 项目仓库：[EtoileZzz/nbu-icicles-reader](https://github.com/EtoileZzz/nbu-icicles-reader)
+ + 安装包下载：[Releases](https://github.com/EtoileZzz/nbu-icicles-reader/releases)
+
 
 ## 贡献者
 
