@@ -111,6 +111,7 @@ jobs:
         working-directory: client
         run: |
           npm run tauri -- android init --ci
+          npm run tauri -- icon src-tauri/icons/icon.png
           npm run tauri -- android build --apk --target aarch64
 
       - name: Sign Android APK with GitHub identity

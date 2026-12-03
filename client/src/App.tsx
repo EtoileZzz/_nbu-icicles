@@ -257,21 +257,119 @@ export function App() {
     return () => el.removeEventListener('scroll', updateProgress);
   }, [view]);
 
+  // Initialize root history state & handle Android/browser back gesture (popstate)
+  const [swipeProgress, setSwipeProgress] = useState(0);
+  const swipeStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
+
+  const navigateView = useCallback((nextView: ActiveView) => {
+    setView((current) => {
+      if (current.type !== 'doc' && nextView.type === 'doc') {
+        setPreviousView(current);
+      }
+      return nextView;
+    });
+    window.history.pushState({ nbuView: nextView, nbuModal: null }, '');
+  }, []);
+
+  const openModalWithHistory = useCallback(
+    (modal: 'search' | 'settings' | 'sync') => {
+      setSearchOpen(modal === 'search');
+      setSettingsOpen(modal === 'settings');
+      setSyncOpen(modal === 'sync');
+      window.history.pushState({ nbuView: view, nbuModal: modal }, '');
+    },
+    [view]
+  );
+
+  const closeModalWithHistory = useCallback(() => {
+    if (window.history.state && window.history.state.nbuModal) {
+      window.history.back();
+    } else {
+      setSearchOpen(false);
+      setSettingsOpen(false);
+      setSyncOpen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!window.history.state || !window.history.state.nbuView) {
+      window.history.replaceState({ nbuView: { type: 'courses' }, nbuModal: null }, '');
+    }
+
+    const onPopState = (event: PopStateEvent) => {
+      const state = event.state as { nbuView?: ActiveView; nbuModal?: string | null } | null;
+      const modal = state?.nbuModal ?? null;
+      setSearchOpen(modal === 'search');
+      setSettingsOpen(modal === 'settings');
+      setSyncOpen(modal === 'sync');
+      if (state?.nbuView) {
+        setView(state.nbuView);
+      } else {
+        setView({ type: 'courses' });
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   // Keyboard shortcuts
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setSearchOpen((prev) => !prev);
+        if (searchOpen) {
+          closeModalWithHistory();
+        } else {
+          openModalWithHistory('search');
+        }
       } else if (e.key === 'Escape') {
-        setSearchOpen(false);
-        setSettingsOpen(false);
-        setSyncOpen(false);
+        if (searchOpen || settingsOpen || syncOpen) {
+          closeModalWithHistory();
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeModalWithHistory, openModalWithHistory, searchOpen, settingsOpen, syncOpen]);
+
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const canGoBack = view.type !== 'courses' || searchOpen || settingsOpen || syncOpen;
+      if (canGoBack && touch.clientX <= 30) {
+        swipeStartRef.current = { x: touch.clientX, y: touch.clientY, active: true };
+      } else {
+        swipeStartRef.current = null;
+      }
+    },
+    [searchOpen, settingsOpen, syncOpen, view.type]
+  );
+
+  const handleTouchMove = useCallback((e: React.TouchEvent<HTMLElement>) => {
+    const start = swipeStartRef.current;
+    if (!start?.active || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - start.x;
+    const dy = Math.abs(e.touches[0].clientY - start.y);
+    if (dy > 48 && dx < dy) {
+      swipeStartRef.current = null;
+      setSwipeProgress(0);
+      return;
+    }
+    if (dx > 8) {
+      setSwipeProgress(Math.min(1, dx / 84));
+    }
   }, []);
+
+  const handleTouchEnd = useCallback(() => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (start?.active && swipeProgress >= 0.72) {
+      window.history.back();
+    }
+    setSwipeProgress(0);
+  }, [swipeProgress]);
 
   const openDoc = useCallback(
     (rawPath: string, hash?: string) => {
@@ -282,10 +380,7 @@ export function App() {
         documentsByPath.get(`${normalized}.md`);
       if (!target) return;
 
-      if (view.type !== 'doc') {
-        setPreviousView(view);
-      }
-      setView({ type: 'doc', path: target.path });
+      navigateView({ type: 'doc', path: target.path });
       setPendingHash(hash || null);
       scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
 
@@ -303,7 +398,7 @@ export function App() {
         return next;
       });
     },
-    [documentsByPath, view]
+    [documentsByPath, navigateView]
   );
 
   const toggleBookmark = useCallback((path: string) => {
@@ -532,7 +627,11 @@ export function App() {
             </div>
           </div>
 
-          <button type="button" className="search-trigger" onClick={() => setSearchOpen(true)}>
+          <button
+            type="button"
+            className="search-trigger"
+            onClick={() => openModalWithHistory('search')}
+          >
             <span className="search-trigger-left">
               <Search size={14} />
               <span>全文检索…</span>
@@ -545,7 +644,7 @@ export function App() {
             <button
               type="button"
               className={`nav-item${view.type === 'courses' ? ' is-active' : ''}`}
-              onClick={() => setView({ type: 'courses' })}
+              onClick={() => navigateView({ type: 'courses' })}
             >
               <span className="nav-item-left">
                 <BookOpen size={15} />
@@ -557,7 +656,7 @@ export function App() {
             <button
               type="button"
               className={`nav-item${view.type === 'channels' && view.channel === null ? ' is-active' : ''}`}
-              onClick={() => setView({ type: 'channels', channel: null })}
+              onClick={() => navigateView({ type: 'channels', channel: null })}
             >
               <span className="nav-item-left">
                 <Compass size={15} />
@@ -569,7 +668,7 @@ export function App() {
             <button
               type="button"
               className={`nav-item${view.type === 'library' ? ' is-active' : ''}`}
-              onClick={() => setView({ type: 'library' })}
+              onClick={() => navigateView({ type: 'library' })}
             >
               <span className="nav-item-left">
                 <BookMarked size={15} />
@@ -590,7 +689,7 @@ export function App() {
                   key={ch}
                   type="button"
                   className={`nav-item${active ? ' is-active' : ''}`}
-                  onClick={() => setView({ type: 'channels', channel: ch })}
+                  onClick={() => navigateView({ type: 'channels', channel: ch })}
                 >
                   <span className="nav-item-left">
                     <span className="nav-item-label">{ch}</span>
@@ -602,7 +701,11 @@ export function App() {
           </nav>
 
           <div className="sidebar-footer">
-            <button type="button" className="sync-status-pill" onClick={() => setSyncOpen(true)}>
+            <button
+              type="button"
+              className="sync-status-pill"
+              onClick={() => openModalWithHistory('sync')}
+            >
               <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                 <RefreshCw size={13} className={isBusy ? 'spin' : ''} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -617,14 +720,26 @@ export function App() {
         </aside>
       )}
 
-      <main className="main-area">
+      <main
+        className="main-area"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+      >
         <header className="topbar">
           <div className="topbar-left">
             {view.type === 'doc' && (
               <button
                 type="button"
                 className="icon-btn"
-                onClick={() => setView(previousView)}
+                onClick={() => {
+                  if (window.history.length > 1) {
+                    window.history.back();
+                  } else {
+                    setView(previousView);
+                  }
+                }}
                 title="返回列表"
               >
                 <ArrowLeft size={14} />
@@ -657,14 +772,19 @@ export function App() {
               <ThemeIcon size={14} />
               <span className="hide-mobile">{themeShortLabel}</span>
             </button>
-            <button type="button" className="icon-btn" onClick={() => setSearchOpen(true)} title="全文检索">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => openModalWithHistory('search')}
+              title="全文检索"
+            >
               <Search size={14} />
               <span className="hide-mobile">搜索</span>
             </button>
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => openModalWithHistory('settings')}
               title="阅读排版与主题"
             >
               <SlidersHorizontal size={14} />
@@ -682,7 +802,7 @@ export function App() {
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setSyncOpen(true)}
+              onClick={() => openModalWithHistory('sync')}
               title="原仓库同步与离线资源"
             >
               <RefreshCw size={14} className={isBusy ? 'spin' : ''} />
@@ -760,7 +880,7 @@ export function App() {
         <button
           type="button"
           className={`mobile-nav-btn${view.type === 'courses' ? ' is-active' : ''}`}
-          onClick={() => setView({ type: 'courses' })}
+          onClick={() => navigateView({ type: 'courses' })}
         >
           <BookOpen size={18} />
           <span>课程</span>
@@ -768,33 +888,54 @@ export function App() {
         <button
           type="button"
           className={`mobile-nav-btn${view.type === 'channels' ? ' is-active' : ''}`}
-          onClick={() => setView({ type: 'channels', channel: null })}
+          onClick={() => navigateView({ type: 'channels', channel: null })}
         >
           <Compass size={18} />
           <span>专栏</span>
         </button>
-        <button type="button" className="mobile-nav-btn" onClick={() => setSearchOpen(true)}>
+        <button
+          type="button"
+          className="mobile-nav-btn"
+          onClick={() => openModalWithHistory('search')}
+        >
           <Search size={18} />
           <span>搜索</span>
         </button>
         <button
           type="button"
           className={`mobile-nav-btn${view.type === 'library' ? ' is-active' : ''}`}
-          onClick={() => setView({ type: 'library' })}
+          onClick={() => navigateView({ type: 'library' })}
         >
           <BookMarked size={18} />
           <span>书架</span>
         </button>
-        <button type="button" className="mobile-nav-btn" onClick={() => setSyncOpen(true)}>
+        <button
+          type="button"
+          className="mobile-nav-btn"
+          onClick={() => openModalWithHistory('sync')}
+        >
           <RefreshCw size={18} />
           <span>资源</span>
         </button>
       </nav>
 
+      {swipeProgress > 0.05 && (
+        <div
+          className="swipe-back-indicator"
+          style={{
+            opacity: Math.min(1, swipeProgress * 1.4),
+            transform: `translate(${swipeProgress * 22}px, -50%) scale(${0.85 + swipeProgress * 0.2})`,
+          }}
+          aria-hidden="true"
+        >
+          <ArrowLeft size={16} />
+        </div>
+      )}
+
       <SearchModal
         open={searchOpen}
         documents={documents}
-        onClose={() => setSearchOpen(false)}
+        onClose={closeModalWithHistory}
         onOpenDoc={(path) => openDoc(path)}
       />
 
@@ -802,7 +943,7 @@ export function App() {
         open={settingsOpen}
         settings={settings}
         onChange={setSettings}
-        onClose={() => setSettingsOpen(false)}
+        onClose={closeModalWithHistory}
       />
 
       <SyncModal
@@ -821,7 +962,7 @@ export function App() {
         onDownloadAll={handleDownloadAll}
         onClearModule={handleClearModule}
         onClearAllCache={handleClearAllCache}
-        onClose={() => setSyncOpen(false)}
+        onClose={closeModalWithHistory}
       />
 
       {toast && (

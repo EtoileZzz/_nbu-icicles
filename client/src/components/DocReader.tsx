@@ -52,6 +52,15 @@ export function DocReader({
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [mobileTocOpen, setMobileTocOpen] = useState(false);
 
+  useEffect(() => {
+    const onPopState = () => {
+      setLightboxSrc(null);
+      setMobileTocOpen(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const normalizedBody = useMemo(() => {
     if (!doc.isCourse) return doc.body;
     const escaped = doc.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

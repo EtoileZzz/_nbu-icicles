@@ -166,11 +166,11 @@ export async function exportOrShareAsset(
     if (!summary.paths.includes(relativePath)) {
       await downloadAssetToLocal(config, relativePath);
     }
-    const exportedPath = await invoke<string>('export_local_resource', {
+    const exportedPath = await invoke<string>('export_and_open_resource', {
       relativePath,
       filename,
     });
-    return `已导出至：${exportedPath}`;
+    return `已导出并调起应用打开：${exportedPath}`;
   }
 
   // Browser / WebView fallback: try Web Share API with File, or trigger direct download

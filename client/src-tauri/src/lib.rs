@@ -185,6 +185,21 @@ fn export_local_resource(
 }
 
 #[tauri::command]
+fn export_and_open_resource(
+    app: AppHandle,
+    relative_path: String,
+    filename: Option<String>,
+) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let exported = export_local_resource(app.clone(), relative_path, filename)?;
+    app.opener()
+        .open_path(&exported, None::<&str>)
+        .map_err(|e| format!("已导出至 {exported}，但调起应用选择失败: {e}"))?;
+    Ok(exported)
+}
+
+#[tauri::command]
 fn clear_offline_resources(app: AppHandle, prefixes: Option<Vec<String>>) -> Result<u64, String> {
     let root = offline_root(&app)?;
     let mut freed = 0u64;
@@ -224,12 +239,14 @@ fn get_platform_info() -> PlatformInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             fetch_remote_text,
             download_resource_to_local,
             get_offline_storage_summary,
             read_local_resource_base64,
             export_local_resource,
+            export_and_open_resource,
             clear_offline_resources,
             get_platform_info
         ])

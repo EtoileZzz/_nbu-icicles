@@ -327,6 +327,25 @@ body,
   }
 }
 
+/* Left-Edge Swipe-Back Indicator */
+.swipe-back-indicator {
+  position: fixed;
+  left: 8px;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--bg-surface);
+  color: var(--accent);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 95;
+  transition: transform 80ms linear, opacity 80ms linear;
+}
+
 /* Respect OS Reduced Motion Preference */
 @media (prefers-reduced-motion: reduce) {
   *,
