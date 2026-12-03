@@ -16,9 +16,13 @@ jobs:
       matrix:
         include:
           - platform: windows-latest
-            args: ''
+            name: windows
+            rust_targets: ''
+            tauri_args: ''
           - platform: macos-latest
-            args: '--target aarch64-apple-darwin'
+            name: macos-universal
+            rust_targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
+            tauri_args: '--target universal-apple-darwin'
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -31,7 +35,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+          targets: ${{ matrix.rust_targets }}
 
       - name: Install frontend dependencies
         working-directory: client
@@ -45,17 +49,17 @@ jobs:
 
       - name: Build Tauri desktop bundle
         working-directory: client
-        run: npm run tauri -- build ${{ matrix.args }}
+        run: npm run tauri -- build ${{ matrix.tauri_args }}
 
       - name: Upload desktop bundles
         uses: actions/upload-artifact@v4
         with:
-          name: client-${{ matrix.platform }}
+          name: client-${{ matrix.name }}
           path: |
             client/src-tauri/target/**/bundle/nsis/*.exe
             client/src-tauri/target/**/bundle/msi/*.msi
             client/src-tauri/target/**/bundle/dmg/*.dmg
-          if-no-files-found: warn
+          if-no-files-found: error
 
   build-android:
     runs-on: ubuntu-latest
@@ -67,16 +71,26 @@ jobs:
           node-version: 22
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK
-        run: sdkmanager --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0"
+      - name: Configure preinstalled Android SDK & NDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          if [ -z "${SDKMANAGER}" ]; then
+            echo "sdkmanager not found under ${SDK_ROOT}/cmdline-tools"
+            exit 1
+          fi
+          yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
+          "${SDKMANAGER}" --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0"
+          echo "NDK_HOME=${SDK_ROOT}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "${SDK_ROOT}/build-tools/34.0.0" >> "$GITHUB_PATH"
 
       - name: Setup Rust with Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -95,19 +109,66 @@ jobs:
 
       - name: Initialize and build Android APK
         working-directory: client
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
-          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
         run: |
           npm run tauri -- android init --ci
           npm run tauri -- android build --apk --target aarch64
 
-      - name: Upload Android APK
+      - name: Sign Android APK with GitHub identity
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GH_OWNER: ${{ github.repository_owner }}
+        run: |
+          UNSIGNED_APK="$(find client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
+          if [ -z "${UNSIGNED_APK}" ]; then
+            echo "No APK found!"
+            exit 1
+          fi
+          echo "Found APK: ${UNSIGNED_APK}"
+
+          mkdir -p client/dist-android
+          KEYSTORE_FILE="/tmp/gh-release.keystore"
+          ALIAS="${KEY_ALIAS:-${GH_OWNER}}"
+          STORE_PASS="${KEYSTORE_PASS:-nbu-icicles-${GH_OWNER}}"
+          ENTRY_PASS="${KEY_PASS:-${STORE_PASS}}"
+
+          if [ -n "${KEYSTORE_B64}" ]; then
+            echo "${KEYSTORE_B64}" | base64 -d > "${KEYSTORE_FILE}"
+          else
+            keytool -genkeypair -v \
+              -keystore "${KEYSTORE_FILE}" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "${ALIAS}" \
+              -storepass "${STORE_PASS}" \
+              -keypass "${ENTRY_PASS}" \
+              -dname "CN=${GH_OWNER}, OU=GitHub, O=https://github.com/${GH_OWNER}, C=CN"
+          fi
+
+          ALIGNED_APK="/tmp/aligned.apk"
+          SIGNED_APK="client/dist-android/NBU-Icicles-android-arm64-signed.apk"
+          zipalign -f -p 4 "${UNSIGNED_APK}" "${ALIGNED_APK}"
+          apksigner sign \
+            --ks "${KEYSTORE_FILE}" \
+            --ks-key-alias "${ALIAS}" \
+            --ks-pass "pass:${STORE_PASS}" \
+            --key-pass "pass:${ENTRY_PASS}" \
+            --out "${SIGNED_APK}" \
+            "${ALIGNED_APK}"
+          apksigner verify --print-certs "${SIGNED_APK}"
+          rm -f "${KEYSTORE_FILE}" "${ALIGNED_APK}"
+
+      - name: Upload signed Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: client-android-apk
-          path: client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-          if-no-files-found: warn
+          name: client-android-signed-apk
+          path: client/dist-android/*.apk
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/client-v')

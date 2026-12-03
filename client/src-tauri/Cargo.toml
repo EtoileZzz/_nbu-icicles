@@ -1,6 +1,6 @@
 [package]
 name = "nbu-icicles-client"
-version = "0.2.0"
+version = "0.2.1"
 description = "宁波大学课程攻略共享计划跨平台阅读客户端"
 authors = ["NBU Icicles Contributors"]
 edition = "2021"
