@@ -3,6 +3,8 @@ name: Build & Release Client
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - 'client-v*'
 
@@ -130,26 +132,17 @@ jobs:
           fi
           echo "Found APK: ${UNSIGNED_APK}"
 
+          if [ -z "${KEYSTORE_B64}" ] || [ -z "${KEYSTORE_PASS}" ] || [ -z "${KEY_ALIAS}" ]; then
+            echo "Missing persistent Android signing secrets (ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS)."
+            exit 1
+          fi
+
           mkdir -p client/dist-android
           KEYSTORE_FILE="/tmp/gh-release.keystore"
-          ALIAS="${KEY_ALIAS:-${GH_OWNER}}"
-          STORE_PASS="${KEYSTORE_PASS:-nbu-icicles-${GH_OWNER}}"
+          ALIAS="${KEY_ALIAS}"
+          STORE_PASS="${KEYSTORE_PASS}"
           ENTRY_PASS="${KEY_PASS:-${STORE_PASS}}"
-
-          if [ -n "${KEYSTORE_B64}" ]; then
-            echo "${KEYSTORE_B64}" | base64 -d > "${KEYSTORE_FILE}"
-          else
-            keytool -genkeypair -v \
-              -keystore "${KEYSTORE_FILE}" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias "${ALIAS}" \
-              -storepass "${STORE_PASS}" \
-              -keypass "${ENTRY_PASS}" \
-              -dname "CN=${GH_OWNER}, OU=GitHub, O=https://github.com/${GH_OWNER}, C=CN"
-          fi
+          echo "${KEYSTORE_B64}" | base64 -d > "${KEYSTORE_FILE}"
 
           ALIGNED_APK="/tmp/aligned.apk"
           SIGNED_APK="client/dist-android/NBU-Icicles-android-arm64-signed.apk"
