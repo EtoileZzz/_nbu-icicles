@@ -11,6 +11,16 @@ export interface MajorInfo {
   college: string;
 }
 
+export type AssetModuleId = 'course-assets' | 'guide-assets' | 'extra-images';
+
+export interface AssetManifestItem {
+  path: string;
+  module: AssetModuleId;
+  size: number;
+  ext: string;
+  isImage: boolean;
+}
+
 export interface DocPage {
   path: string;
   title: string;
@@ -32,10 +42,10 @@ export interface RepoSnapshot {
   };
   majors: Record<string, MajorInfo>;
   documents: DocPage[];
-  assets: string[];
+  assets: AssetManifestItem[];
 }
 
-export type ThemeMode = 'paper' | 'light' | 'ink';
+export type ThemeMode = 'system' | 'paper' | 'light' | 'ink';
 export type FontFamilyMode = 'serif' | 'sans';
 export type ContentWidthMode = 'narrow' | 'standard' | 'wide';
 
@@ -56,9 +66,11 @@ export interface ReadingHistoryItem {
 }
 
 export type SourcePreset = 'jsdelivr' | 'github' | 'custom';
+export type ResourceLoadMode = 'online' | 'offline-first';
 
 export interface SyncConfig {
   preset: SourcePreset;
+  resourceMode: ResourceLoadMode;
   owner: string;
   repo: string;
   branch: string;
@@ -69,6 +81,13 @@ export interface SyncState {
   lastSyncedAt: string | null;
   syncedCount: number;
   sourceLabel: string;
+}
+
+export interface OfflineStorageSummary {
+  totalBytes: number;
+  fileCount: number;
+  paths: string[];
+  storageDir: string;
 }
 
 export interface TocHeading {

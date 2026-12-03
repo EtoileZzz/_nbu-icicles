@@ -11,12 +11,9 @@ const docsDir = path.join(repoRoot, 'docs');
 const configPath = path.join(repoRoot, 'config', 'course-majors.json');
 const outDir = path.join(clientRoot, 'src', 'generated');
 const outFile = path.join(outDir, 'snapshot.json');
-const publicAssetsDir = path.join(clientRoot, 'public', 'repo-docs');
 
-const ASSET_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg',
-  '.pdf', '.doc', '.docx', '.zip', '.txt', '.mlx', '.ens',
-]);
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
+const ATTACHMENT_EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.zip', '.txt', '.mlx', '.ens']);
 
 function normalizePosix(relPath) {
   return relPath.split(path.sep).join('/');
@@ -83,6 +80,12 @@ function classifyChannel(relPath) {
   return '关于与指南';
 }
 
+function classifyAssetModule(relPath) {
+  if (relPath.startsWith('assets/courses/')) return 'course-assets';
+  if (relPath.startsWith('课外拓展学习/')) return 'extra-images';
+  return 'guide-assets';
+}
+
 function walkFiles(dir, baseDir = dir, list = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('~$') || entry.name === '.DS_Store') continue;
@@ -107,10 +110,6 @@ function main() {
   const majors = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const files = walkFiles(docsDir).sort((a, b) => a.rel.localeCompare(b.rel, 'zh-Hans-CN'));
 
-  // Clean and copy static assets into client/public/repo-docs
-  fs.rmSync(publicAssetsDir, { recursive: true, force: true });
-  fs.mkdirSync(publicAssetsDir, { recursive: true });
-
   const documents = [];
   const assets = [];
 
@@ -123,7 +122,7 @@ function main() {
       const title = extractTitle(body, file.rel, data.title);
       const channel = classifyChannel(file.rel);
 
-      const doc = {
+      documents.push({
         path: file.rel,
         title,
         channel,
@@ -140,13 +139,16 @@ function main() {
           : undefined,
         excerpt: extractExcerpt(body),
         body,
-      };
-      documents.push(doc);
-    } else if (ASSET_EXTENSIONS.has(ext)) {
-      const dest = path.join(publicAssetsDir, file.rel);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.copyFileSync(file.full, dest);
-      assets.push(file.rel);
+      });
+    } else if (IMAGE_EXTENSIONS.has(ext) || ATTACHMENT_EXTENSIONS.has(ext)) {
+      const stat = fs.statSync(file.full);
+      assets.push({
+        path: file.rel,
+        module: classifyAssetModule(file.rel),
+        size: stat.size,
+        ext: ext.replace('.', '').toUpperCase(),
+        isImage: IMAGE_EXTENSIONS.has(ext),
+      });
     }
   }
 
@@ -165,7 +167,7 @@ function main() {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(outFile, JSON.stringify(snapshot, null, 2), 'utf8');
   console.log(
-    `[snapshot] Generated ${documents.length} docs (${documents.filter((d) => d.isCourse).length} courses) and copied ${assets.length} assets.`
+    `[snapshot] Indexed ${documents.length} docs (${documents.filter((d) => d.isCourse).length} courses) and ${assets.length} remote-first assets (lightweight bundle).`
   );
 }
 

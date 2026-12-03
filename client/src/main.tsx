@@ -5,6 +5,7 @@ import 'highlight.js/styles/github.css';
 import './styles/theme.css';
 import './styles/app.css';
 import './styles/reader.css';
+import './styles/motion.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

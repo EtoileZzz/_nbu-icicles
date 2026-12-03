@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
-  Download,
+  Check,
+  CloudDownload,
   ExternalLink,
   ListTree,
   RefreshCw,
+  Share2,
   X,
 } from 'lucide-react';
 import type { DocPage, MajorInfo, SyncConfig } from '../types/content';
@@ -13,12 +15,16 @@ import { renderMarkdownDocument } from '../services/markdownParser';
 interface DocReaderProps {
   doc: DocPage;
   majors: Record<string, MajorInfo>;
-  bundledAssets: Set<string>;
+  localAssetUrls: Map<string, string>;
+  cachedAssetPaths: Set<string>;
   syncConfig: SyncConfig;
   isBookmarked: boolean;
   isRefreshing: boolean;
+  downloadingAsset: string | null;
   onToggleBookmark: (path: string) => void;
   onRefreshDoc: (path: string) => void;
+  onDownloadAsset: (relativePath: string) => void;
+  onExportAsset: (relativePath: string, label: string) => void;
   onOpenDoc: (path: string, hash?: string) => void;
   pendingHash?: string | null;
   onClearHash?: () => void;
@@ -27,12 +33,16 @@ interface DocReaderProps {
 export function DocReader({
   doc,
   majors,
-  bundledAssets,
+  localAssetUrls,
+  cachedAssetPaths,
   syncConfig,
   isBookmarked,
   isRefreshing,
+  downloadingAsset,
   onToggleBookmark,
   onRefreshDoc,
+  onDownloadAsset,
+  onExportAsset,
   onOpenDoc,
   pendingHash,
   onClearHash,
@@ -42,7 +52,6 @@ export function DocReader({
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [mobileTocOpen, setMobileTocOpen] = useState(false);
 
-  // For course pages, strip duplicate leading H1 matching the course title since Course Meta Sheet displays it
   const normalizedBody = useMemo(() => {
     if (!doc.isCourse) return doc.body;
     const escaped = doc.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -50,11 +59,10 @@ export function DocReader({
   }, [doc.body, doc.isCourse, doc.title]);
 
   const rendered = useMemo(
-    () => renderMarkdownDocument(normalizedBody, doc.path, bundledAssets, syncConfig),
-    [normalizedBody, doc.path, bundledAssets, syncConfig]
+    () => renderMarkdownDocument(normalizedBody, doc.path, localAssetUrls, syncConfig),
+    [normalizedBody, doc.path, localAssetUrls, syncConfig]
   );
 
-  // Scroll to hash if navigated with an anchor
   useEffect(() => {
     if (!pendingHash) return;
     const target = document.getElementById(pendingHash);
@@ -64,7 +72,6 @@ export function DocReader({
     onClearHash?.();
   }, [pendingHash, doc.path, onClearHash]);
 
-  // Track active heading on scroll
   useEffect(() => {
     if (rendered.headings.length === 0) {
       setActiveHeading('');
@@ -94,7 +101,6 @@ export function DocReader({
     return () => observer.disconnect();
   }, [rendered.headings, doc.path]);
 
-  // Delegated click handler for interactive tabs, code copy, internal doc links, and image lightbox
   function handleProseClick(event: React.MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
 
@@ -272,7 +278,7 @@ export function DocReader({
                 disabled={isRefreshing}
                 onClick={() => onRefreshDoc(doc.path)}
               >
-                <RefreshCw size={13} />
+                <RefreshCw size={13} className={isRefreshing ? 'spin' : ''} />
                 <span className="hide-mobile">{isRefreshing ? '同步中' : '刷新本页'}</span>
               </button>
               {hasToc && (
@@ -298,22 +304,61 @@ export function DocReader({
 
         {rendered.attachments.length > 0 && (
           <section className="attachments-box" aria-label="本页课程附件">
-            <h3 className="attachments-title">本页附件与资料下载</h3>
+            <h3 className="attachments-title">
+              本页课程附件（默认直连原仓库，可离线下载或导出/分享）
+            </h3>
             <div className="attachments-list">
-              {rendered.attachments.map((att) => (
-                <a
-                  key={att.rawPath}
-                  href={att.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download
-                  className="attachment-chip"
-                >
-                  <Download size={14} />
-                  <span>{att.label}</span>
-                  <span className="attachment-ext">{att.ext}</span>
-                </a>
-              ))}
+              {rendered.attachments.map((att) => {
+                const isCached = cachedAssetPaths.has(att.rawPath);
+                const isDownloading = downloadingAsset === att.rawPath;
+                return (
+                  <div key={att.rawPath} className="attachment-card">
+                    <div className="attachment-card-main">
+                      <span className="attachment-ext">{att.ext}</span>
+                      <span className="attachment-card-name">{att.label}</span>
+                      {isCached && (
+                        <span className="course-category-tag" style={{ color: 'var(--accent)' }}>
+                          已离线
+                        </span>
+                      )}
+                    </div>
+                    <div className="attachment-card-actions">
+                      <a
+                        href={att.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="icon-btn"
+                        title="直接从原仓库在线打开"
+                      >
+                        <ExternalLink size={13} />
+                        <span className="hide-mobile">在线查看</span>
+                      </a>
+                      <button
+                        type="button"
+                        className={`icon-btn${isCached ? ' is-active' : ''}`}
+                        disabled={isDownloading}
+                        onClick={() => onDownloadAsset(att.rawPath)}
+                        title="下载到本地离线存储"
+                      >
+                        {isCached ? <Check size={13} /> : <CloudDownload size={13} />}
+                        <span className="hide-mobile">
+                          {isDownloading ? '下载中' : isCached ? '已缓存' : '离线保存'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={isDownloading}
+                        onClick={() => onExportAsset(att.rawPath, att.label)}
+                        title="导出到本地下载目录或分享"
+                      >
+                        <Share2 size={13} />
+                        <span className="hide-mobile">导出/分享</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}
@@ -335,9 +380,14 @@ export function DocReader({
           <span>
             {doc.syncedAt
               ? `上次同步：${new Date(doc.syncedAt).toLocaleString('zh-CN')}`
-              : '当前显示内置离线快照'}
+              : '正文来自内置轻量索引 · 资源默认直连原仓库'}
           </span>
-          <a href={githubUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <a
+            href={githubUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
             在 GitHub 查看 / 纠错
             <ExternalLink size={12} />
           </a>

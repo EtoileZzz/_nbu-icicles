@@ -44,16 +44,13 @@ function normalizePosixPath(baseDocPath: string, relativeTarget: string): string
 export function resolveAssetUrl(
   docPath: string,
   href: string,
-  bundledAssets: Set<string>,
+  localAssetUrls: Map<string, string>,
   syncConfig: SyncConfig
-): { url: string; resolvedPath: string } {
+): { url: string; resolvedPath: string; isLocal: boolean } {
   const resolvedPath = normalizePosixPath(docPath, href);
-  if (bundledAssets.has(resolvedPath)) {
-    const encoded = resolvedPath
-      .split('/')
-      .map((s) => encodeURIComponent(s))
-      .join('/');
-    return { url: `./repo-docs/${encoded}`, resolvedPath };
+  const localUrl = localAssetUrls.get(resolvedPath);
+  if (localUrl && syncConfig.resourceMode === 'offline-first') {
+    return { url: localUrl, resolvedPath, isLocal: true };
   }
   const encoded = resolvedPath
     .split('/')
@@ -63,6 +60,7 @@ export function resolveAssetUrl(
     return {
       url: `https://cdn.jsdelivr.net/gh/${syncConfig.owner}/${syncConfig.repo}@${syncConfig.branch}/docs/${encoded}`,
       resolvedPath,
+      isLocal: false,
     };
   }
   if (syncConfig.preset === 'custom' && syncConfig.customMirrorPrefix.trim()) {
@@ -70,11 +68,13 @@ export function resolveAssetUrl(
     return {
       url: `${prefix}/${syncConfig.owner}/${syncConfig.repo}/${syncConfig.branch}/docs/${encoded}`,
       resolvedPath,
+      isLocal: false,
     };
   }
   return {
     url: `https://raw.githubusercontent.com/${syncConfig.owner}/${syncConfig.repo}/${syncConfig.branch}/docs/${encoded}`,
     resolvedPath,
+    isLocal: false,
   };
 }
 
@@ -282,7 +282,7 @@ function renderNestedMarkdown(markdown: string): string {
 export function renderMarkdownDocument(
   body: string,
   docPath: string,
-  bundledAssets: Set<string>,
+  localAssetUrls: Map<string, string>,
   syncConfig: SyncConfig
 ): RenderedMarkdown {
   const headings: TocHeading[] = [];
@@ -353,7 +353,7 @@ export function renderMarkdownDocument(
       image({ href, title, text }) {
         let src = href || '';
         if (src && !/^(https?:|data:|\/\/)/i.test(src)) {
-          src = resolveAssetUrl(docPath, src, bundledAssets, syncConfig).url;
+          src = resolveAssetUrl(docPath, src, localAssetUrls, syncConfig).url;
         }
         const altAttr = escapeHtml(text || '');
         const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
@@ -382,7 +382,7 @@ export function renderMarkdownDocument(
           return `<a href="#doc:${encodeURIComponent(targetPath)}" data-doc-path="${escapeHtml(targetPath)}"${hashAttr}${titleAttr} class="md-internal-link">${labelHtml}</a>`;
         }
 
-        const { url, resolvedPath } = resolveAssetUrl(docPath, pathPart, bundledAssets, syncConfig);
+        const { url, resolvedPath } = resolveAssetUrl(docPath, pathPart, localAssetUrls, syncConfig);
         if (ATTACHMENT_EXTS.has(ext) && !seenAttachments.has(resolvedPath)) {
           seenAttachments.add(resolvedPath);
           attachments.push({

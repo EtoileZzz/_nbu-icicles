@@ -16,7 +16,7 @@ const KEYS = {
 };
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
-  theme: 'paper',
+  theme: 'system',
   fontFamily: 'serif',
   fontSize: 17,
   lineHeight: 1.85,
@@ -26,6 +26,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
 
 export const DEFAULT_SYNC_CONFIG: SyncConfig = {
   preset: 'jsdelivr',
+  resourceMode: 'online',
   owner: 'NBUComputerRepairClub',
   repo: 'nbu-icicles',
   branch: 'main',

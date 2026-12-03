@@ -29,9 +29,10 @@ export function ReaderSettingsModal({
 
         <div className="modal-body">
           <div className="setting-group">
-            <span className="setting-label">纸面主题</span>
-            <div className="segmented">
+            <span className="setting-label">纸面主题（支持跟随系统深浅色）</span>
+            <div className="segmented segmented--2">
               {[
+                { id: 'system', label: '跟随系统（宣纸/墨夜）' },
                 { id: 'paper', label: '宣纸护眼' },
                 { id: 'light', label: '素白明亮' },
                 { id: 'ink', label: '墨夜深色' },

@@ -9,7 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const clientRoot = path.resolve(__dirname, '..');
 
-test('snapshot script indexes all courses, channels, majors, and assets', () => {
+test('snapshot script indexes all courses, channels, majors, and remote-first asset manifest', () => {
   execFileSync(process.execPath, [path.join(clientRoot, 'scripts', 'build-snapshot.mjs')], {
     cwd: clientRoot,
     stdio: 'pipe',
@@ -36,11 +36,9 @@ test('snapshot script indexes all courses, channels, majors, and assets', () => 
   assert.ok(channels.has('竞赛指南'));
   assert.ok(channels.has('课外拓展'));
 
-  assert.ok(snapshot.assets.length > 0, 'static assets should be copied');
-  for (const asset of snapshot.assets.slice(0, 5)) {
-    assert.ok(
-      fs.existsSync(path.join(clientRoot, 'public', 'repo-docs', asset)),
-      `bundled asset should exist: ${asset}`
-    );
-  }
+  assert.ok(snapshot.assets.length > 0, 'asset manifest should be indexed');
+  const modules = new Set(snapshot.assets.map((a) => a.module));
+  assert.ok(modules.has('course-assets'), 'should classify course-assets module');
+  assert.ok(modules.has('extra-images'), 'should classify extra-images module');
+  assert.ok(snapshot.assets.every((a) => typeof a.size === 'number' && a.size > 0));
 });
