@@ -1,0 +1,7 @@
+node_modules/
+dist/
+src/generated/
+public/repo-docs/
+src-tauri/target/
+src-tauri/gen/
+*.local
